@@ -10,3 +10,7 @@ langchain-anthropic
 xhtml2pdf 
 markdown
 gradio
+fastapi
+mangum
+uvicorn
+boto3

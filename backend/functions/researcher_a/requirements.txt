@@ -1,0 +1,5 @@
+fastapi
+mangum
+langchain-deepseek
+langchain-community
+uvicorn
