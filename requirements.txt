@@ -1,0 +1,12 @@
+ipykernel
+langgraph
+python-dotenv
+ipython
+langchain_openai
+langchain_community
+langgraph-checkpoint-sqlite
+langchain-deepseek
+langchain-anthropic
+xhtml2pdf 
+markdown
+gradio
