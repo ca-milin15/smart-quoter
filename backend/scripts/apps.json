@@ -1,0 +1,37 @@
+[
+  {
+    "name": "api",
+    "module": "backend.api.app:app",
+    "port": 8000
+  },
+  {
+    "name": "researcher_orchestrator",
+    "module": "backend.functions.researcher_orchestrator.app:app",
+    "port": 8001
+  },
+  {
+    "name": "researcher_a",
+    "module": "backend.functions.researcher_a.app:app",
+    "port": 8002
+  },
+  {
+    "name": "researcher_b",
+    "module": "backend.functions.researcher_b.app:app",
+    "port": 8003
+  },
+  {
+    "name": "quoter_analyzer",
+    "module": "backend.functions.quoter_analyzer.app:app",
+    "port": 8004
+  },
+  {
+    "name": "quoter_host",
+    "module": "backend.functions.quoter_host.app:app",
+    "port": 8005
+  },
+  {
+    "name": "report_builder",
+    "module": "backend.functions.report_builder.app:app",
+    "port": 8006
+  }
+]
