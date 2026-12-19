@@ -1,0 +1,215 @@
+data "aws_partition" "current" {}
+
+locals {
+  name_prefix = "${var.project_name}-${var.environment}"
+
+  functions = {
+    researcher_orchestrator = {
+      handler = "backend.functions.researcher_orchestrator.lambda_handler.handler"
+    }
+    researcher_a = {
+      handler = "backend.functions.researcher_a.lambda_handler.handler"
+    }
+    researcher_b = {
+      handler = "backend.functions.researcher_b.lambda_handler.handler"
+    }
+    quoter_analyzer = {
+      handler = "backend.functions.quoter_analyzer.lambda_handler.handler"
+    }
+    quoter_host = {
+      handler = "backend.functions.quoter_host.lambda_handler.handler"
+    }
+    report_builder = {
+      handler = "backend.functions.report_builder.lambda_handler.handler"
+    }
+  }
+
+  function_names = {
+    for name in keys(local.functions) :
+    name => "${local.name_prefix}-${name}"
+  }
+
+  artifact_paths = {
+    for name in keys(local.functions) :
+    name => "${path.module}/dist/${name}.zip"
+  }
+
+  package_hashes = {
+    for name, path in local.artifact_paths :
+    name => filebase64sha256(path)
+  }
+
+  package_keys = {
+    for name, path in local.artifact_paths :
+    name => "lambda/${name}/${filesha256(path)}.zip"
+  }
+
+  required_environment = {
+    researcher_orchestrator = {
+      QUOTE_STATE_TABLE             = aws_dynamodb_table.quote_state.name
+      RESEARCHER_A_FUNCTION_NAME    = local.function_names.researcher_a
+      RESEARCHER_B_FUNCTION_NAME    = local.function_names.researcher_b
+      QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
+      QUOTER_HOST_FUNCTION_NAME     = local.function_names.quoter_host
+      REPORT_BUILDER_FUNCTION_NAME  = local.function_names.report_builder
+    }
+    researcher_a    = {}
+    researcher_b    = {}
+    quoter_analyzer = {}
+    quoter_host     = {}
+    report_builder  = {}
+  }
+
+  common_tags = {
+    Project     = var.project_name
+    Environment = var.environment
+    ManagedBy   = "Terraform"
+  }
+}
+
+resource "aws_s3_bucket" "artifacts" {
+  bucket        = var.artifact_bucket_name
+  force_destroy = false
+  tags          = local.common_tags
+}
+
+resource "aws_s3_bucket_public_access_block" "artifacts" {
+  bucket                  = aws_s3_bucket.artifacts.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_object" "package" {
+  for_each = local.functions
+
+  bucket      = aws_s3_bucket.artifacts.id
+  key         = local.package_keys[each.key]
+  source      = local.artifact_paths[each.key]
+  source_hash = local.package_hashes[each.key]
+
+  depends_on = [aws_s3_bucket_versioning.artifacts]
+}
+
+resource "aws_dynamodb_table" "quote_state" {
+  name                        = "${local.name_prefix}-quote-state"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "quote_id"
+  deletion_protection_enabled = var.environment == "prod"
+
+  attribute {
+    name = "quote_id"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  tags = local.common_tags
+}
+
+resource "aws_iam_role" "function" {
+  for_each = local.functions
+
+  name = local.function_names[each.key]
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = {
+        Service = "lambda.amazonaws.com"
+      }
+      Action = "sts:AssumeRole"
+    }]
+  })
+
+  tags = merge(local.common_tags, { Function = each.key })
+}
+
+resource "aws_iam_role_policy_attachment" "basic_execution" {
+  for_each = local.functions
+
+  role       = aws_iam_role.function[each.key].name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "orchestrator_access" {
+  name = "${local.function_names.researcher_orchestrator}-access"
+  role = aws_iam_role.function["researcher_orchestrator"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:PutItem"
+        ]
+        Resource = aws_dynamodb_table.quote_state.arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "lambda:InvokeFunction"
+        ]
+        Resource = [
+          aws_lambda_function.worker["researcher_a"].arn,
+          aws_lambda_function.worker["researcher_b"].arn,
+          aws_lambda_function.worker["quoter_analyzer"].arn,
+          aws_lambda_function.worker["quoter_host"].arn,
+          aws_lambda_function.worker["report_builder"].arn
+        ]
+      }
+    ]
+  })
+}
+
+resource "aws_lambda_function" "worker" {
+  for_each = local.functions
+
+  function_name = local.function_names[each.key]
+  role          = aws_iam_role.function[each.key].arn
+  handler       = each.value.handler
+  runtime       = var.lambda_runtime
+  architectures = ["x86_64"]
+  memory_size   = var.lambda_memory_size
+  timeout       = var.lambda_timeout
+
+  s3_bucket         = aws_s3_bucket.artifacts.id
+  s3_key            = aws_s3_object.package[each.key].key
+  s3_object_version = aws_s3_object.package[each.key].version_id
+  source_code_hash  = local.package_hashes[each.key]
+
+  environment {
+    variables = merge(
+      try(var.function_environment[each.key], {}),
+      local.required_environment[each.key]
+    )
+  }
+
+  tags = merge(local.common_tags, { Function = each.key })
+
+  depends_on = [aws_iam_role_policy_attachment.basic_execution]
+}

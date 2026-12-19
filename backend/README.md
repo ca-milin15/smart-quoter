@@ -48,6 +48,8 @@ The API exposes `GET /health`, `POST /quotes`, and `POST /quotes/{quote_id}/feed
 
 ## Lambda deployment
 
+The six worker projects can be provisioned with Terraform from the repository root; see [`terraform/README.md`](../terraform/README.md). That configuration does not provision the separate API Lambda or API Gateway.
+
 Package the repository-root import layout together with only the target project's source and its own dependencies (install that project's `requirements.txt` into its artifact). Configure these handlers:
 
 ```text
