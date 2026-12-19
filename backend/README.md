@@ -39,12 +39,34 @@ Provider search, proposal analysis, and report rendering/storage are explicit TO
 From the repository root in PowerShell:
 
 ```powershell
-python -m pip install -r backend\api\requirements.txt
-python -m uvicorn backend.api.app:app --reload
+python -m pip install -r backend\scripts\requirements.txt
+.\backend\scripts\start-local.ps1
+.\backend\scripts\check-health.ps1
 python -m unittest discover -s backend\tests -t .
+.\backend\scripts\stop-local.ps1
 ```
 
-The API exposes `GET /health`, `POST /quotes`, and `POST /quotes/{quote_id}/feedback`; `/docs` shows its contract. Each worker can be run locally in the same way using its own app module, for example `backend.functions.researcher_a.app:app`.
+The launcher starts the apps on these addresses:
+
+| Project | Health URL |
+| --- | --- |
+| API | `http://127.0.0.1:8000/health` |
+| Researcher orchestrator | `http://127.0.0.1:8001/health` |
+| Researcher A | `http://127.0.0.1:8002/health` |
+| Researcher B | `http://127.0.0.1:8003/health` |
+| Quoter analyzer | `http://127.0.0.1:8004/health` |
+| Quoter host | `http://127.0.0.1:8005/health` |
+| Report builder | `http://127.0.0.1:8006/health` |
+
+`check-health.ps1` uses `curl.exe` and retries during startup. To check one service directly, for example:
+
+```powershell
+curl.exe --fail --silent --show-error http://127.0.0.1:8000/health
+```
+
+The start script leaves the servers running; use the stop script when finished. PIDs and logs are stored under `%TEMP%\smart-quoter-local-lambdas`, outside the repository. Each project also has its own `requirements.txt` for independent deployment.
+
+The API exposes `GET /health`, `POST /quotes`, and `POST /quotes/{quote_id}/feedback`; `/docs` shows its contract. Worker health routes are available at `/health` on their assigned ports.
 
 ## Lambda deployment
 
