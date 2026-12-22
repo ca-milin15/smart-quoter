@@ -10,8 +10,6 @@ FUNCTION_NAMES = {
     "researcher_a": settings.researcher_a_function,
     "researcher_b": settings.researcher_b_function,
     "quoter_analyzer": settings.analyzer_function,
-    "quoter_host": settings.host_function,
-    "report_builder": settings.report_builder_function,
 }
 
 

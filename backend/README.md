@@ -23,16 +23,16 @@ The API project serves quote creation and feedback. Worker projects each expose 
 
 | Lambda project | Role |
 | --- | --- |
-| `researcher_orchestrator` | Coordinate research, analysis, approval, feedback, and report Lambdas |
+| `researcher_orchestrator` | Fan out research, aggregate results, and persist approval/workflow state |
 | `researcher_a` | Independent DeepSeek-oriented market-research worker |
 | `researcher_b` | Independent Anthropic-oriented market-research worker |
-| `quoter_analyzer` | Compare proposals and prepare the recommendation |
-| `quoter_host` | Request human approval and process decisions |
+| `quoter_analyzer` | Compare proposals, prepare the recommendation, and invoke the host |
+| `quoter_host` | Request/process human decisions and invoke the report builder after approval |
 | `report_builder` | Render and persist the approved report |
 
-The orchestrator invokes both researchers concurrently through boto3, then dispatches analyzer and host work. Rejected proposals resume research with the feedback included. Quote state is persisted in DynamoDB across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
+The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. The analyzer invokes the host to request approval; after an approved resume, the host invokes the report builder. Rejected proposals resume research with the feedback included. Quote state is persisted in DynamoDB across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
 
-Provider search, proposal analysis, and report rendering/storage are explicit TODOs: those workers raise `NotImplementedError` until their provider/output integrations are configured. The human approval step and cross-Lambda workflow plumbing are implemented.
+Provider search, proposal analysis, and report rendering/storage are explicit TODOs: those workers raise `NotImplementedError` until their provider/output integrations are configured. The human approval step and per-function Lambda invocation plumbing are implemented, but the analyzer TODO currently prevents its host invocation from running, and the report-builder TODO prevents report generation.
 
 ## Local API and tests
 
@@ -82,14 +82,14 @@ quoter_host:               backend.functions.quoter_host.lambda_handler.handler
 report_builder:            backend.functions.report_builder.lambda_handler.handler
 ```
 
-Create a DynamoDB table with string partition key `quote_id`; set `QUOTE_STATE_TABLE` on the orchestrator Lambda. Configure the function names used by the orchestrator:
+Create a DynamoDB table with string partition key `quote_id`; set `QUOTE_STATE_TABLE` on the orchestrator Lambda. Configure these function names:
 
 ```text
 RESEARCHER_A_FUNCTION_NAME
 RESEARCHER_B_FUNCTION_NAME
 QUOTER_ANALYZER_FUNCTION_NAME
-QUOTER_HOST_FUNCTION_NAME
-REPORT_BUILDER_FUNCTION_NAME
 ```
 
-Set `RESEARCHER_ORCHESTRATOR_FUNCTION_NAME` on the API Lambda. Grant the API permission to invoke the orchestrator, and grant the orchestrator permission to invoke the five workers and read/write the quote-state table. The API Gateway HTTP API can route to the API Lambda; each worker app can be separately attached to API Gateway when direct HTTP access is needed.
+Set `QUOTER_HOST_FUNCTION_NAME` on `quoter_analyzer` and `REPORT_BUILDER_FUNCTION_NAME` on `quoter_host`. Grant the API permission to invoke the orchestrator, the orchestrator permission to invoke both researchers and the analyzer and read/write the quote-state table, the analyzer permission to invoke the host, and the host permission to invoke the report builder.
+
+Set `RESEARCHER_ORCHESTRATOR_FUNCTION_NAME` on the API Lambda. The API Gateway HTTP API can route to the API Lambda; each worker app can be separately attached to API Gateway when direct HTTP access is needed.
