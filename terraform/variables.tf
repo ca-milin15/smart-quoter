@@ -73,10 +73,3 @@ variable "lambda_timeout" {
     error_message = "lambda_timeout must be between 1 and 900 seconds."
   }
 }
-
-variable "function_environment" {
-  description = "Additional environment variables keyed by worker name. Avoid putting secrets in Terraform state."
-  type        = map(map(string))
-  default     = {}
-  sensitive   = true
-}

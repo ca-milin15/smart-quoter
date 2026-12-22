@@ -44,22 +44,6 @@ locals {
     name => "lambda/${name}/${filesha256(path)}.zip"
   }
 
-  required_environment = {
-    researcher_orchestrator = {
-      QUOTE_STATE_TABLE             = aws_dynamodb_table.quote_state.name
-      RESEARCHER_A_FUNCTION_NAME    = local.function_names.researcher_a
-      RESEARCHER_B_FUNCTION_NAME    = local.function_names.researcher_b
-      QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
-      QUOTER_HOST_FUNCTION_NAME     = local.function_names.quoter_host
-      REPORT_BUILDER_FUNCTION_NAME  = local.function_names.report_builder
-    }
-    researcher_a    = {}
-    researcher_b    = {}
-    quoter_analyzer = {}
-    quoter_host     = {}
-    report_builder  = {}
-  }
-
   common_tags = {
     Project     = var.project_name
     Environment = var.environment
@@ -203,10 +187,7 @@ resource "aws_lambda_function" "worker" {
   source_code_hash  = local.package_hashes[each.key]
 
   environment {
-    variables = merge(
-      try(var.function_environment[each.key], {}),
-      local.required_environment[each.key]
-    )
+    variables = local.lambda_environment[each.key]
   }
 
   tags = merge(local.common_tags, { Function = each.key })

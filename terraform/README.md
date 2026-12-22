@@ -37,22 +37,35 @@ terraform plan -var="artifact_bucket_name=your-globally-unique-bucket-name"
 terraform apply -var="artifact_bucket_name=your-globally-unique-bucket-name"
 ```
 
-Set `aws_region`, `project_name`, and `environment` as needed. Lambda functions default to Python 3.11, 512 MiB, and a 120-second timeout. The orchestrator is configured with the deployed names of its five worker functions and `QUOTE_STATE_TABLE`. The DynamoDB table uses on-demand billing, point-in-time recovery, and a string `quote_id` partition key; deletion protection is enabled when `environment` is `prod`.
+Set `aws_region`, `project_name`, and `environment` as needed. Lambda functions default to Python 3.11, 512 MiB, and a 120-second timeout. `environment.tf` is the single source for the supported Lambda environment-variable mappings. Terraform generates the orchestrator's five worker names and `QUOTE_STATE_TABLE`; these must not be overridden. The DynamoDB table uses on-demand billing, point-in-time recovery, and a string `quote_id` partition key; deletion protection is enabled when `environment` is `prod`.
 
-Optional application settings can be supplied in a local `terraform.tfvars` file:
+Copy `terraform.tfvars.example` to the ignored `terraform.tfvars` and set your values. Run this from the repository root:
+
+```powershell
+Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
+```
+
+Supply optional application settings in that file:
 
 ```hcl
 function_environment = {
   researcher_a = {
-    DEEPSEEK_API_KEY = "provided-out-of-band"
-    SERPER_API_KEY   = "provided-out-of-band"
+    DEEPSEEK_API_KEY = "your-deepseek-api-key"
+    SERPER_API_KEY   = "your-serper-api-key"
+  }
+  researcher_b = {
+    ANTHROPIC_API_KEY = "your-anthropic-api-key"
+    SERPER_API_KEY    = "your-serper-api-key"
+  }
+  quoter_analyzer = {
+    OPENAI_API_KEY = "your-openai-api-key"
   }
 }
 ```
 
-The app reads `DEEPSEEK_API_KEY` and `SERPER_API_KEY` for `researcher_a`, `ANTHROPIC_API_KEY` and `SERPER_API_KEY` for `researcher_b`, and `OPENAI_API_KEY` for `quoter_analyzer`. `report_builder` can also read `REPORT_BUCKET`, but S3 report generation is still a TODO and this configuration does not grant that function access to a report bucket.
+Only the app-supported values are accepted: `researcher_a` reads `DEEPSEEK_API_KEY` and `SERPER_API_KEY`; `researcher_b` reads `ANTHROPIC_API_KEY` and `SERPER_API_KEY`; `quoter_analyzer` reads `OPENAI_API_KEY`; and `report_builder` can read `REPORT_BUCKET`. Provider credentials are optional at deploy time, but the corresponding integrations need valid credentials to run. `REPORT_BUCKET` is currently only a setting: report rendering/storage is a TODO, and this configuration does not grant that function access to a report bucket.
 
-Do not commit credentials, `terraform.tfvars`, Terraform state, or deployment ZIPs. Marking the variable sensitive hides values in normal CLI output but Terraform still stores Lambda environment values in state; use an encrypted remote state backend with restricted access if supplying secrets this way. Workers with no configured provider credentials may not be able to complete provider-specific operations.
+Do not commit credentials, `terraform.tfvars`, Terraform state, or deployment ZIPs. Marking the input sensitive hides values in normal CLI output but Terraform still stores Lambda environment values in state; use an encrypted remote state backend with restricted access.
 
 Terraform manages the S3 bucket and retains package object versions; empty the bucket and remove its versioned objects before destroying the configuration. The bucket has public access blocked and server-side encryption enabled.
 
