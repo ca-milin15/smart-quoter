@@ -1,0 +1,22 @@
+# Copy this file to terraform.tfvars and set your deployment values.
+# Never commit terraform.tfvars or real credentials.
+
+aws_region          = "us-east-1"
+project_name        = "smart-quoter"
+environment         = "dev"
+artifact_bucket_name = "replace-with-a-globally-unique-bucket-name"
+
+# Optional provider settings; use the application variable names listed here.
+# function_environment = {
+#   researcher_a = {
+#     DEEPSEEK_API_KEY = "set-locally"
+#     SERPER_API_KEY   = "set-locally"
+#   }
+#   researcher_b = {
+#     ANTHROPIC_API_KEY = "set-locally"
+#     SERPER_API_KEY    = "set-locally"
+#   }
+#   quoter_analyzer = {
+#     OPENAI_API_KEY = "set-locally"
+#   }
+# }

@@ -3,3 +3,9 @@ venv_local
 memory.db
 memory.db-shm
 memory.db-wal
+**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+terraform.tfvars.json
+terraform/dist/
