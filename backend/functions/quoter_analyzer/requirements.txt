@@ -1,4 +1,5 @@
 fastapi
 mangum
+boto3
 langchain-openai
 uvicorn

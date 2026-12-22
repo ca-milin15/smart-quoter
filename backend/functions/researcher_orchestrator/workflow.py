@@ -81,6 +81,7 @@ class WorkflowOrchestrator:
             "quoter_host",
             {
                 "action": "process_feedback",
+                "quote_id": quote_id,
                 "approved": approved,
                 "feedback": feedback,
                 "proposal": state["proposal"],
@@ -92,12 +93,11 @@ class WorkflowOrchestrator:
             )
 
         if approved:
-            state["status"] = "building_report"
-            self._state_store.save(state)
-            report = self._invoker.invoke(
-                "report_builder",
-                {"quote_id": quote_id, "proposal": state["proposal"]},
-            )
+            report = host_result.get("report")
+            if not isinstance(report, dict):
+                raise InvalidWorkerResponseError(
+                    "quoter_host response must include the completed report."
+                )
             state.update({"status": "completed", "report": report})
             self._state_store.save(state)
             return state
@@ -134,28 +134,17 @@ class WorkflowOrchestrator:
                 "researcher_proposals": proposals,
             },
         )
-        if "proposal" not in analyzed:
-            raise InvalidWorkerResponseError(
-                "quoter_analyzer response must include a proposal."
-            )
-
-        host_result = self._invoker.invoke(
-            "quoter_host",
-            {
-                "action": "request_approval",
-                "quote_id": state["quote_id"],
-                "proposal": analyzed["proposal"],
-            },
-        )
-        approval_message = host_result.get("message")
+        approval_message = analyzed.get("message")
         if (
-            host_result.get("status") != "awaiting_approval"
+            "proposal" not in analyzed
+            or analyzed.get("status") != "awaiting_approval"
             or not isinstance(approval_message, str)
             or not approval_message.strip()
         ):
             raise InvalidWorkerResponseError(
-                "quoter_host must return an approval status and message."
+                "quoter_analyzer must return a proposal and approval status/message."
             )
+
         state.update(
             {
                 "researcher_proposals": proposals,
