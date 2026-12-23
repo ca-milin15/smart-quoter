@@ -2,7 +2,7 @@
 
 This Terraform configuration deploys the Smart Quoter API and six worker Lambdas, plus their AWS dependencies. It provisions an API Gateway HTTP API, a private PostgreSQL database for quote state, the VPC networking required by the orchestrator, the existing Lambda artifact bucket, and a private S3 bucket reserved for future embeddings.
 
-Provisioning does not complete the application integrations: provider research, proposal analysis, and report rendering/storage still have TODO implementations. See the backend overview before expecting an end-to-end quote.
+Provider research and proposal analysis currently use model-generated text rather than live vendor searches or price verification. The report builder renders the approved proposal to PDF and stores it in a private S3 report bucket.
 
 The embeddings bucket is only storage infrastructure; the application does not yet index or query embeddings. The Next.js frontend is not deployed by Terraform and currently has no API URL setting or API calls. After frontend integration, use the `api_base_url` Terraform output as its API endpoint and add the deployed frontend origin to `api_allowed_origins`.
 
@@ -17,6 +17,9 @@ The API Gateway endpoint is public and does not have authentication configured. 
 - The old DynamoDB quote-state table is retained under the same name, moved in Terraform state, protected from deletion, and no longer used by the application. No data migration from DynamoDB into PostgreSQL is performed: the new database starts empty. Export and migrate any quote history you need before switching production traffic.
 - A private, encrypted, versioned S3 bucket reserved for embedding/vector files. No Lambda has access to it until application integration is implemented.
 - A private, encrypted, versioned S3 bucket for Lambda ZIP packages.
+- A private, encrypted, versioned S3 bucket for generated quote reports. The
+  report-builder Lambda can upload objects to this bucket; reports are not
+  publicly readable.
 
 Interface VPC endpoints and RDS incur AWS charges. The default RDS instance is a small, single-AZ development configuration; set `postgres_multi_az = true` for higher availability after evaluating cost. Production environments also enable RDS deletion protection and require a final snapshot.
 
@@ -36,7 +39,7 @@ From the repository root, copy the example to the ignored local variables file:
 Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
 ```
 
-Edit `terraform\terraform.tfvars`. The example sets the AWS region, project/environment names, artifact bucket name, CORS origins, database sizing defaults, and optional vector bucket name. `artifact_bucket_name` is required and must be globally unique. Leave `vector_bucket_name` empty to have Terraform derive a name using the AWS account and region.
+Edit `terraform\terraform.tfvars`. The example sets the AWS region, project/environment names, artifact bucket name, CORS origins, database sizing defaults, and optional vector/report bucket names. `artifact_bucket_name` is required and must be globally unique. Leave `vector_bucket_name` or `report_bucket_name` empty to have Terraform derive a name using the AWS account and region.
 
 Add a Hugging Face access token to `function_environment` for each worker that uses the model. The default model is `openai/gpt-oss-20b`; optionally override it with `HF_MODEL`:
 
@@ -106,4 +109,4 @@ Other useful outputs include `lambda_function_names`, `postgres_endpoint`, `post
 - DynamoDB quote records are not copied into PostgreSQL. Keep the retained table until any required export/migration is complete.
 - The S3 embeddings bucket has no application IAM access or vector search implementation yet.
 - RDS's generated password is not supplied in a local variables file. The orchestrator needs Secrets Manager access and the VPC's private interface endpoints to reach AWS services.
-- The versioned artifact/vector buckets may need their object versions emptied before destruction. The legacy DynamoDB table has `prevent_destroy`; remove that protection only after deliberately handling retained data.
+- The versioned artifact, vector, and report buckets may need their object versions emptied before destruction. The legacy DynamoDB table has `prevent_destroy`; remove that protection only after deliberately handling retained data.
