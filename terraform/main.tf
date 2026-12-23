@@ -185,6 +185,36 @@ resource "aws_iam_role_policy" "analyzer_invoke_host" {
   })
 }
 
+resource "aws_iam_role_policy" "researchers_invoke_analyzer" {
+  for_each = toset(["researcher_a", "researcher_b"])
+
+  name = "${local.function_names[each.key]}-invoke-analyzer"
+  role = aws_iam_role.function[each.key].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:InvokeFunction"]
+      Resource = aws_lambda_function.worker["quoter_analyzer"].arn
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "host_invoke_analyzer" {
+  name = "${local.function_names.quoter_host}-invoke-analyzer"
+  role = aws_iam_role.function["quoter_host"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:InvokeFunction"]
+      Resource = aws_lambda_function.worker["quoter_analyzer"].arn
+    }]
+  })
+}
+
 resource "aws_iam_role_policy" "host_invoke_report_builder" {
   name = "${local.function_names.quoter_host}-invoke-report-builder"
   role = aws_iam_role.function["quoter_host"].id

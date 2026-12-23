@@ -26,12 +26,21 @@ class FakeInvoker:
         if function_name == "researcher_b":
             return {"offers": ["offer-b"]}
         if function_name == "quoter_analyzer":
-            return {"proposal": {"summary": "recommended offer"}}
+            return {
+                "proposal": {"summary": "recommended offer"},
+                "status": "awaiting_approval",
+                "message": "Please review.",
+            }
         if function_name == "quoter_host":
             if payload.get("action") == "request_approval":
                 return {
                     "status": "awaiting_approval",
                     "message": "Please review.",
+                }
+            if payload.get("approved"):
+                return {
+                    "human_satisfied": True,
+                    "report": {"report_location": "s3://reports/quote-123.pdf"},
                 }
             return {
                 "human_satisfied": payload.get("approved", False),

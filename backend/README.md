@@ -24,15 +24,15 @@ The API project serves quote creation and feedback. Worker projects each expose 
 | Lambda project | Role |
 | --- | --- |
 | `researcher_orchestrator` | Fan out research, aggregate results, and persist approval/workflow state |
-| `researcher_a` | Independent DeepSeek-oriented market-research worker |
-| `researcher_b` | Independent Anthropic-oriented market-research worker |
-| `quoter_analyzer` | Compare proposals, prepare the recommendation, and invoke the host |
-| `quoter_host` | Request/process human decisions and invoke the report builder after approval |
-| `report_builder` | Render and persist the approved report |
+| `researcher_a` | Draft vendor research with Hugging Face and invoke the analyzer for validation |
+| `researcher_b` | Draft vendor research with Hugging Face and invoke the analyzer for validation |
+| `quoter_analyzer` | Validate/compare proposals with Hugging Face and invoke the host |
+| `quoter_host` | Draft the human review prompt, forward feedback to the analyzer, and invoke the report builder after approval |
+| `report_builder` | Draft approved quote report text with Hugging Face and render/store the report |
 
-The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. The analyzer invokes the host to request approval; after an approved resume, the host invokes the report builder. Rejected proposals resume research with the feedback included. Quote state is persisted in PostgreSQL across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
+The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. Each researcher also invokes the analyzer to validate its findings. The analyzer invokes the host to request approval; on rejection, the host sends feedback to the analyzer and the orchestrator resumes research with that feedback included. After approval, the host invokes the report builder. All six worker projects have a function-local Hugging Face service using `huggingface_hub` and the default `openai/gpt-oss-20b` model; each Lambda requires `HF_TOKEN`. Each project also owns its local Lambda invocation helper so its deployment package does not depend on another worker's Python modules. Quote state is persisted in PostgreSQL across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
 
-Provider search, proposal analysis, and report rendering/storage are explicit TODOs: those workers raise `NotImplementedError` until their provider/output integrations are configured. The human approval step and per-function Lambda invocation plumbing are implemented, but the analyzer TODO currently prevents its host invocation from running, and the report-builder TODO prevents report generation.
+Research and proposal handling currently use model-generated text; they do not perform live vendor searches or verify prices. Report rendering/storage still requires the `file_tool` implementation. Configure the token through Terraform's sensitive `function_environment` map; values remain in Terraform state, so use encrypted restricted remote state.
 
 ## Local API and tests
 

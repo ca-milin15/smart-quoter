@@ -10,7 +10,7 @@ The API Gateway endpoint is public and does not have authentication configured. 
 
 ## Resources and data behavior
 
-- Seven Lambda functions: the API and six worker projects. The Python project and artifact remain `researcher_orchestrator`, while its deployed AWS Lambda/IAM role name is aligned to `orchestrator`. The API invokes the orchestrator; the orchestrator invokes the five workflow workers.
+- Seven Lambda functions: the API and six worker projects. The Python project and artifact remain `researcher_orchestrator`, while its deployed AWS Lambda/IAM role name is aligned to `orchestrator`. The API invokes the orchestrator; the orchestrator invokes the five workflow workers; both researchers and the host can invoke the analyzer, the analyzer invokes the host, and the host invokes the report builder after approval.
 - API Gateway HTTP API routes requests to the API Lambda.
 - A private VPC with two private subnets, security groups, and interface endpoints for Lambda invocation and Secrets Manager. Only the orchestrator Lambda is attached to the VPC. It has no general internet egress.
 - An encrypted, non-public PostgreSQL RDS instance. The orchestrator is the only security-group client. RDS generates its master password and stores it in AWS Secrets Manager; the Lambda reads the secret at runtime. The application creates the `quote_state` table on its first database operation.
@@ -38,25 +38,32 @@ Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
 
 Edit `terraform\terraform.tfvars`. The example sets the AWS region, project/environment names, artifact bucket name, CORS origins, database sizing defaults, and optional vector bucket name. `artifact_bucket_name` is required and must be globally unique. Leave `vector_bucket_name` empty to have Terraform derive a name using the AWS account and region.
 
-Add provider API keys to `function_environment` in that same file when needed:
+Add a Hugging Face access token to `function_environment` for each worker that uses the model. The default model is `openai/gpt-oss-20b`; optionally override it with `HF_MODEL`:
 
 ```hcl
 function_environment = {
+  researcher_orchestrator = {
+    HF_TOKEN = "set-locally"
+  }
   researcher_a = {
-    DEEPSEEK_API_KEY = "your-deepseek-api-key"
-    SERPER_API_KEY   = "your-serper-api-key"
+    HF_TOKEN = "set-locally"
   }
   researcher_b = {
-    ANTHROPIC_API_KEY = "your-anthropic-api-key"
-    SERPER_API_KEY    = "your-serper-api-key"
+    HF_TOKEN = "set-locally"
   }
   quoter_analyzer = {
-    OPENAI_API_KEY = "your-openai-api-key"
+    HF_TOKEN = "set-locally"
+  }
+  quoter_host = {
+    HF_TOKEN = "set-locally"
+  }
+  report_builder = {
+    HF_TOKEN = "set-locally"
   }
 }
 ```
 
-The orchestrator's PostgreSQL host, database, port, and Secrets Manager ARN are injected by Terraform. Do not put RDS passwords in tfvars; they are generated and managed by RDS/Secrets Manager. Do not commit `terraform.tfvars`, credentials, ZIP artifacts, or Terraform state. Sensitive Lambda environment values are still present in Terraform state; use encrypted remote state with restricted access for shared or production deployments.
+The Hugging Face access token is passed directly as the Lambda `HF_TOKEN` environment variable; do not put it in source control. The orchestrator's PostgreSQL host, database, port, and Secrets Manager ARN are injected by Terraform. Do not put RDS passwords in tfvars; they are generated and managed by RDS/Secrets Manager. Do not commit `terraform.tfvars`, credentials, ZIP artifacts, or Terraform state. Sensitive Lambda environment values are still present in Terraform state; use encrypted remote state with restricted access for shared or production deployments.
 
 Set `api_allowed_origins` to the exact browser origin(s) that will call the API. It defaults to `http://localhost:3000`; replace/add the deployed frontend origin before using a browser-hosted UI. The current frontend does not yet consume `api_base_url`.
 
