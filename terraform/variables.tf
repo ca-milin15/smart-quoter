@@ -1,5 +1,5 @@
 variable "aws_region" {
-  description = "AWS region where the worker functions and quote-state table are created."
+  description = "AWS region where the Smart Quoter resources are created."
   type        = string
   default     = "us-east-1"
 }
@@ -10,8 +10,8 @@ variable "project_name" {
   default     = "smart-quoter"
 
   validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9-]*$", var.project_name))
-    error_message = "project_name must contain only lowercase letters, digits, and hyphens."
+    condition     = length(var.project_name) <= 16 && can(regex("^[a-z0-9][a-z0-9-]*$", var.project_name))
+    error_message = "project_name must be at most 16 characters and contain only lowercase letters, digits, and hyphens."
   }
 }
 
@@ -21,8 +21,8 @@ variable "environment" {
   default     = "dev"
 
   validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9-]*$", var.environment))
-    error_message = "environment must contain only lowercase letters, digits, and hyphens."
+    condition     = length(var.environment) <= 10 && can(regex("^[a-z0-9][a-z0-9-]*$", var.environment))
+    error_message = "environment must be at most 10 characters and contain only lowercase letters, digits, and hyphens."
   }
 }
 
@@ -42,7 +42,7 @@ variable "artifact_bucket_name" {
 }
 
 variable "lambda_runtime" {
-  description = "Python runtime used by all worker functions."
+  description = "Python runtime used by the API and worker Lambda functions."
   type        = string
   default     = "python3.11"
 
@@ -71,5 +71,126 @@ variable "lambda_timeout" {
   validation {
     condition     = var.lambda_timeout >= 1 && var.lambda_timeout <= 900
     error_message = "lambda_timeout must be between 1 and 900 seconds."
+  }
+}
+
+variable "api_allowed_origins" {
+  description = "Browser origins allowed by API Gateway CORS. Add the deployed frontend origin before connecting it."
+  type        = list(string)
+  default     = ["http://localhost:3000"]
+
+  validation {
+    condition     = length(var.api_allowed_origins) > 0 && alltrue([for origin in var.api_allowed_origins : can(regex("^https?://[^/]+$", origin))])
+    error_message = "api_allowed_origins must contain one or more HTTP or HTTPS origins."
+  }
+}
+
+variable "vpc_cidr" {
+  description = "CIDR block for the private application VPC."
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "postgres_engine_version" {
+  description = "Optional PostgreSQL engine version supported in the selected region; leave null to use the AWS default."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "postgres_instance_class" {
+  description = "RDS PostgreSQL instance class."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "postgres_allocated_storage" {
+  description = "Initial encrypted PostgreSQL storage in GiB."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.postgres_allocated_storage >= 20 && var.postgres_allocated_storage <= 65536
+    error_message = "postgres_allocated_storage must be between 20 and 65536 GiB."
+  }
+}
+
+variable "postgres_max_allocated_storage" {
+  description = "Maximum autoscaled PostgreSQL storage in GiB."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.postgres_max_allocated_storage >= var.postgres_allocated_storage && var.postgres_max_allocated_storage <= 65536
+    error_message = "postgres_max_allocated_storage must be at least postgres_allocated_storage and no more than 65536 GiB."
+  }
+}
+
+variable "postgres_database_name" {
+  description = "Initial PostgreSQL database name."
+  type        = string
+  default     = "smartquoter"
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_]{0,62}$", var.postgres_database_name))
+    error_message = "postgres_database_name must be 1-63 letters, digits, or underscores and start with a letter."
+  }
+}
+
+variable "postgres_master_username" {
+  description = "PostgreSQL master username. RDS stores the generated password in Secrets Manager."
+  type        = string
+  default     = "smartquoter_admin"
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_]{0,62}$", var.postgres_master_username))
+    error_message = "postgres_master_username must be 1-63 letters, digits, or underscores and start with a letter."
+  }
+}
+
+variable "postgres_port" {
+  description = "PostgreSQL listener port."
+  type        = number
+  default     = 5432
+
+  validation {
+    condition     = var.postgres_port >= 1 && var.postgres_port <= 65535
+    error_message = "postgres_port must be between 1 and 65535."
+  }
+}
+
+variable "postgres_backup_retention_days" {
+  description = "Number of days to retain automated PostgreSQL backups."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.postgres_backup_retention_days >= 1 && var.postgres_backup_retention_days <= 35
+    error_message = "postgres_backup_retention_days must be between 1 and 35."
+  }
+}
+
+variable "postgres_multi_az" {
+  description = "Whether to use a Multi-AZ PostgreSQL deployment. This increases cost."
+  type        = bool
+  default     = false
+}
+
+variable "vector_bucket_name" {
+  description = "Optional globally unique S3 bucket name for future embedding data; leave empty to derive a name from account and region."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = (
+      var.vector_bucket_name == "" ||
+      (
+        length(var.vector_bucket_name) >= 3 &&
+        length(var.vector_bucket_name) <= 63 &&
+        can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.vector_bucket_name)) &&
+        !strcontains(var.vector_bucket_name, "..")
+      )
+    )
+    error_message = "vector_bucket_name must be empty or a valid 3-63 character lowercase S3 bucket name."
   }
 }

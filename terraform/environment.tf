@@ -1,5 +1,5 @@
 variable "function_environment" {
-  description = "Optional application environment variables keyed by worker name. Values are stored in Terraform state."
+  description = "Optional application environment variables keyed by API or worker project. Values are stored in Terraform state."
   type        = map(map(string))
   default     = {}
   sensitive   = true
@@ -10,6 +10,7 @@ variable "function_environment" {
       contains(
         [
           "researcher_orchestrator",
+          "api",
           "researcher_a",
           "researcher_b",
           "quoter_analyzer",
@@ -35,19 +36,28 @@ variable "function_environment" {
 
 locals {
   required_function_environment = {
+    api = {
+      RESEARCHER_ORCHESTRATOR_FUNCTION_NAME = local.function_names.researcher_orchestrator
+    }
     researcher_orchestrator = {
-      QUOTE_STATE_TABLE             = aws_dynamodb_table.quote_state.name
       RESEARCHER_A_FUNCTION_NAME    = local.function_names.researcher_a
       RESEARCHER_B_FUNCTION_NAME    = local.function_names.researcher_b
       QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
       QUOTER_HOST_FUNCTION_NAME     = local.function_names.quoter_host
-      REPORT_BUILDER_FUNCTION_NAME  = local.function_names.report_builder
+      POSTGRES_HOST                 = aws_db_instance.postgres.address
+      POSTGRES_PORT                 = tostring(aws_db_instance.postgres.port)
+      POSTGRES_DB                   = var.postgres_database_name
+      POSTGRES_SECRET_ARN           = aws_db_instance.postgres.master_user_secret[0].secret_arn
     }
-    researcher_a    = {}
-    researcher_b    = {}
-    quoter_analyzer = {}
-    quoter_host     = {}
-    report_builder  = {}
+    researcher_a = {}
+    researcher_b = {}
+    quoter_analyzer = {
+      QUOTER_HOST_FUNCTION_NAME = local.function_names.quoter_host
+    }
+    quoter_host = {
+      REPORT_BUILDER_FUNCTION_NAME = local.function_names.report_builder
+    }
+    report_builder = {}
   }
 
   lambda_environment = {

@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 from backend.functions.researcher_orchestrator.lambda_invoker import (
     LambdaInvocationError,
@@ -35,6 +36,19 @@ class LambdaInvokerTests(unittest.TestCase):
             json.loads(client.arguments["Payload"]),
             {"requirements": "workstation"},
         )
+
+    def test_invokes_host_from_default_function_map(self) -> None:
+        client = FakeLambdaClient({"Payload": io.BytesIO(b'{"human_satisfied":true}')})
+        with patch(
+            "backend.functions.researcher_orchestrator.lambda_invoker.FUNCTION_NAMES",
+            {"quoter_host": "quoter-host-test"},
+        ):
+            invoker = LambdaInvoker(client=client)
+
+        result = invoker.invoke("quoter_host", {"approved": True})
+
+        self.assertEqual(result, {"human_satisfied": True})
+        self.assertEqual(client.arguments["FunctionName"], "quoter-host-test")
 
     def test_surfaces_unimplemented_remote_worker(self) -> None:
         client = FakeLambdaClient(
