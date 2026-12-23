@@ -1,9 +1,13 @@
 data "aws_partition" "current" {}
+data "aws_caller_identity" "current" {}
 
 locals {
   name_prefix = "${var.project_name}-${var.environment}"
 
   functions = {
+    api = {
+      handler = "backend.api.lambda_handler.handler"
+    }
     researcher_orchestrator = {
       handler = "backend.functions.researcher_orchestrator.lambda_handler.handler"
     }
@@ -26,7 +30,7 @@ locals {
 
   function_names = {
     for name in keys(local.functions) :
-    name => "${local.name_prefix}-${name}"
+    name => "${local.name_prefix}-${name == "researcher_orchestrator" ? "orchestrator" : name}"
   }
 
   artifact_paths = {
@@ -94,24 +98,6 @@ resource "aws_s3_object" "package" {
   depends_on = [aws_s3_bucket_versioning.artifacts]
 }
 
-resource "aws_dynamodb_table" "quote_state" {
-  name                        = "${local.name_prefix}-quote-state"
-  billing_mode                = "PAY_PER_REQUEST"
-  hash_key                    = "quote_id"
-  deletion_protection_enabled = var.environment == "prod"
-
-  attribute {
-    name = "quote_id"
-    type = "S"
-  }
-
-  point_in_time_recovery {
-    enabled = true
-  }
-
-  tags = local.common_tags
-}
-
 resource "aws_iam_role" "function" {
   for_each = local.functions
 
@@ -129,6 +115,10 @@ resource "aws_iam_role" "function" {
   })
 
   tags = merge(local.common_tags, { Function = each.key })
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "basic_execution" {
@@ -148,14 +138,6 @@ resource "aws_iam_role_policy" "orchestrator_access" {
       {
         Effect = "Allow"
         Action = [
-          "dynamodb:GetItem",
-          "dynamodb:PutItem"
-        ]
-        Resource = aws_dynamodb_table.quote_state.arn
-      },
-      {
-        Effect = "Allow"
-        Action = [
           "lambda:InvokeFunction"
         ]
         Resource = [
@@ -165,8 +147,55 @@ resource "aws_iam_role_policy" "orchestrator_access" {
           aws_lambda_function.worker["quoter_host"].arn,
           aws_lambda_function.worker["report_builder"].arn
         ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = aws_db_instance.postgres.master_user_secret[0].secret_arn
       }
     ]
+  })
+}
+
+resource "aws_iam_role_policy" "api_invoke_orchestrator" {
+  name = "${local.function_names.api}-invoke-orchestrator"
+  role = aws_iam_role.function["api"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:InvokeFunction"]
+      Resource = aws_lambda_function.worker["researcher_orchestrator"].arn
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "analyzer_invoke_host" {
+  name = "${local.function_names.quoter_analyzer}-invoke-host"
+  role = aws_iam_role.function["quoter_analyzer"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:InvokeFunction"]
+      Resource = aws_lambda_function.worker["quoter_host"].arn
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "host_invoke_report_builder" {
+  name = "${local.function_names.quoter_host}-invoke-report-builder"
+  role = aws_iam_role.function["quoter_host"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:InvokeFunction"]
+      Resource = aws_lambda_function.worker["report_builder"].arn
+    }]
   })
 }
 
@@ -190,7 +219,23 @@ resource "aws_lambda_function" "worker" {
     variables = local.lambda_environment[each.key]
   }
 
+  dynamic "vpc_config" {
+    for_each = each.key == "researcher_orchestrator" ? [true] : []
+
+    content {
+      subnet_ids         = aws_subnet.private[*].id
+      security_group_ids = [aws_security_group.orchestrator_lambda.id]
+    }
+  }
+
   tags = merge(local.common_tags, { Function = each.key })
 
-  depends_on = [aws_iam_role_policy_attachment.basic_execution]
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.basic_execution,
+    aws_iam_role_policy_attachment.orchestrator_vpc_access,
+  ]
 }

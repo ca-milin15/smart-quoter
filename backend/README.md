@@ -30,7 +30,7 @@ The API project serves quote creation and feedback. Worker projects each expose 
 | `quoter_host` | Request/process human decisions and invoke the report builder after approval |
 | `report_builder` | Render and persist the approved report |
 
-The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. The analyzer invokes the host to request approval; after an approved resume, the host invokes the report builder. Rejected proposals resume research with the feedback included. Quote state is persisted in DynamoDB across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
+The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. The analyzer invokes the host to request approval; after an approved resume, the host invokes the report builder. Rejected proposals resume research with the feedback included. Quote state is persisted in PostgreSQL across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
 
 Provider search, proposal analysis, and report rendering/storage are explicit TODOs: those workers raise `NotImplementedError` until their provider/output integrations are configured. The human approval step and per-function Lambda invocation plumbing are implemented, but the analyzer TODO currently prevents its host invocation from running, and the report-builder TODO prevents report generation.
 
@@ -68,30 +68,10 @@ The start script leaves the servers running; use the stop script when finished. 
 
 The API exposes `GET /health`, `POST /quotes`, and `POST /quotes/{quote_id}/feedback`; `/docs` shows its contract. Worker health routes are available at `/health` on their assigned ports.
 
-## Lambda deployment
+## AWS deployment
 
-The six worker projects can be provisioned with Terraform from the repository root; see [`terraform/README.md`](../terraform/README.md). That configuration does not provision the separate API Lambda or API Gateway.
+The Terraform configuration deploys the API Lambda, API Gateway HTTP API, six worker Lambdas, private PostgreSQL quote-state storage, and the required IAM/networking resources. Follow [`terraform/README.md`](../terraform/README.md) to configure `terraform/terraform.tfvars`, package the Lambda projects, and apply the infrastructure.
 
-Package the repository-root import layout together with only the target project's source and its own dependencies (install that project's `requirements.txt` into its artifact). Configure these handlers:
+The orchestrator uses the `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, and `POSTGRES_SECRET_ARN` values Terraform injects. RDS generates its password and stores it in Secrets Manager. The API Lambda uses `RESEARCHER_ORCHESTRATOR_FUNCTION_NAME`; Terraform also configures the worker function names and least-privilege invocation permissions.
 
-```text
-API:                       backend.api.lambda_handler.handler
-researcher_orchestrator:   backend.functions.researcher_orchestrator.lambda_handler.handler
-researcher_a:              backend.functions.researcher_a.lambda_handler.handler
-researcher_b:              backend.functions.researcher_b.lambda_handler.handler
-quoter_analyzer:           backend.functions.quoter_analyzer.lambda_handler.handler
-quoter_host:               backend.functions.quoter_host.lambda_handler.handler
-report_builder:            backend.functions.report_builder.lambda_handler.handler
-```
-
-Create a DynamoDB table with string partition key `quote_id`; set `QUOTE_STATE_TABLE` on the orchestrator Lambda. Configure these function names:
-
-```text
-RESEARCHER_A_FUNCTION_NAME
-RESEARCHER_B_FUNCTION_NAME
-QUOTER_ANALYZER_FUNCTION_NAME
-```
-
-Set `QUOTER_HOST_FUNCTION_NAME` on `quoter_analyzer` and `REPORT_BUILDER_FUNCTION_NAME` on `quoter_host`. Grant the API permission to invoke the orchestrator, the orchestrator permission to invoke both researchers and the analyzer and read/write the quote-state table, the analyzer permission to invoke the host, and the host permission to invoke the report builder.
-
-Set `RESEARCHER_ORCHESTRATOR_FUNCTION_NAME` on the API Lambda. The API Gateway HTTP API can route to the API Lambda; each worker app can be separately attached to API Gateway when direct HTTP access is needed.
+Existing DynamoDB quote state is retained but is not copied into PostgreSQL. The application creates the PostgreSQL `quote_state` table on its first operation; migrate any existing records before relying on them in production.

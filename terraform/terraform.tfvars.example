@@ -1,12 +1,21 @@
 # Copy this file to terraform.tfvars and set your deployment values.
-# Never commit terraform.tfvars or real credentials.
+# Never commit terraform.tfvars, real credentials, or Terraform state.
 
-aws_region          = "us-east-1"
-project_name        = "smart-quoter"
-environment         = "dev"
+aws_region           = "us-east-1"
+project_name         = "smart-quoter"
+environment          = "dev"
 artifact_bucket_name = "replace-with-a-globally-unique-bucket-name"
+api_allowed_origins  = ["http://localhost:3000"]
 
-# Optional provider settings; use the application variable names listed here.
+# Optional. Leave empty to derive a globally unique name from your account and region.
+vector_bucket_name = ""
+
+# Optional RDS overrides. Defaults are intended for a small development deployment.
+# postgres_instance_class = "db.t4g.micro"
+# postgres_multi_az       = false
+# postgres_backup_retention_days = 7
+
+# Optional provider API keys. Values are stored in Terraform state.
 # function_environment = {
 #   researcher_a = {
 #     DEEPSEEK_API_KEY = "set-locally"

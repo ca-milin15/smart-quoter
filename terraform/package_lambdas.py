@@ -11,20 +11,21 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-FUNCTIONS = (
-    "researcher_orchestrator",
-    "researcher_a",
-    "researcher_b",
-    "quoter_analyzer",
-    "quoter_host",
-    "report_builder",
-)
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 FUNCTIONS_ROOT = REPOSITORY_ROOT / "backend" / "functions"
+PROJECTS = {
+    "api": REPOSITORY_ROOT / "backend" / "api",
+    "researcher_orchestrator": FUNCTIONS_ROOT / "researcher_orchestrator",
+    "researcher_a": FUNCTIONS_ROOT / "researcher_a",
+    "researcher_b": FUNCTIONS_ROOT / "researcher_b",
+    "quoter_analyzer": FUNCTIONS_ROOT / "quoter_analyzer",
+    "quoter_host": FUNCTIONS_ROOT / "quoter_host",
+    "report_builder": FUNCTIONS_ROOT / "report_builder",
+}
 
 
 def build_package(function_name: str, output_dir: Path) -> Path:
-    project_dir = FUNCTIONS_ROOT / function_name
+    project_dir = PROJECTS[function_name]
     requirements = project_dir / "requirements.txt"
     if not requirements.is_file():
         raise FileNotFoundError(f"Requirements file not found: {requirements}")
@@ -64,14 +65,16 @@ def build_package(function_name: str, output_dir: Path) -> Path:
             backend_package / "__init__.py",
         )
 
-        functions_package = backend_package / "functions"
-        functions_package.mkdir()
-        shutil.copy2(
-            FUNCTIONS_ROOT / "__init__.py",
-            functions_package / "__init__.py",
-        )
-
-        destination = functions_package / function_name
+        if function_name == "api":
+            destination = backend_package / "api"
+        else:
+            functions_package = backend_package / "functions"
+            functions_package.mkdir()
+            shutil.copy2(
+                FUNCTIONS_ROOT / "__init__.py",
+                functions_package / "__init__.py",
+            )
+            destination = functions_package / function_name
         shutil.copytree(
             project_dir,
             destination,
@@ -101,7 +104,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--function",
-        choices=FUNCTIONS,
+        choices=tuple(PROJECTS),
         action="append",
         dest="functions",
         help="Build only this function; may be supplied more than once.",
@@ -113,7 +116,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    for function_name in args.functions or FUNCTIONS:
+    for function_name in args.functions or PROJECTS:
         output = build_package(function_name, args.output_dir.resolve())
         print(f"Built {output}")
     return 0
