@@ -9,6 +9,7 @@ api_allowed_origins  = ["http://localhost:3000"]
 
 # Optional. Leave empty to derive a globally unique name from your account and region.
 vector_bucket_name = ""
+report_bucket_name = ""
 
 # Optional RDS overrides. Defaults are intended for a small development deployment.
 # postgres_instance_class = "db.t4g.micro"
