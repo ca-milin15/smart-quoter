@@ -15,17 +15,25 @@ vector_bucket_name = ""
 # postgres_multi_az       = false
 # postgres_backup_retention_days = 7
 
-# Optional provider API keys. Values are stored in Terraform state.
+# Optional Hugging Face access token. Values are stored in Terraform state.
 # function_environment = {
+#   researcher_orchestrator = {
+#     HF_TOKEN = "set-locally"
+#     # HF_MODEL = "openai/gpt-oss-20b"
+#   }
 #   researcher_a = {
-#     DEEPSEEK_API_KEY = "set-locally"
-#     SERPER_API_KEY   = "set-locally"
+#     HF_TOKEN = "set-locally"
 #   }
 #   researcher_b = {
-#     ANTHROPIC_API_KEY = "set-locally"
-#     SERPER_API_KEY    = "set-locally"
+#     HF_TOKEN = "set-locally"
 #   }
 #   quoter_analyzer = {
-#     OPENAI_API_KEY = "set-locally"
+#     HF_TOKEN = "set-locally"
+#   }
+#   quoter_host = {
+#     HF_TOKEN = "set-locally"
+#   }
+#   report_builder = {
+#     HF_TOKEN = "set-locally"
 #   }
 # }

@@ -21,10 +21,12 @@ variable "function_environment" {
         ) && alltrue([
           for variable_name in keys(environment_variables) :
           contains(
-            function_name == "researcher_a" ? ["DEEPSEEK_API_KEY", "SERPER_API_KEY"] :
-            function_name == "researcher_b" ? ["ANTHROPIC_API_KEY", "SERPER_API_KEY"] :
-            function_name == "quoter_analyzer" ? ["OPENAI_API_KEY"] :
-            function_name == "report_builder" ? ["REPORT_BUCKET"] :
+            function_name == "researcher_orchestrator" ? ["HF_TOKEN", "HF_MODEL"] :
+            function_name == "researcher_a" ? ["HF_TOKEN", "HF_MODEL", "QUOTER_ANALYZER_FUNCTION_NAME", "DEEPSEEK_API_KEY", "SERPER_API_KEY"] :
+            function_name == "researcher_b" ? ["HF_TOKEN", "HF_MODEL", "QUOTER_ANALYZER_FUNCTION_NAME", "ANTHROPIC_API_KEY", "SERPER_API_KEY"] :
+            function_name == "quoter_analyzer" ? ["HF_TOKEN", "HF_MODEL", "OPENAI_API_KEY"] :
+            function_name == "quoter_host" ? ["HF_TOKEN", "HF_MODEL", "QUOTER_ANALYZER_FUNCTION_NAME"] :
+            function_name == "report_builder" ? ["HF_TOKEN", "HF_MODEL", "REPORT_BUCKET"] :
             [],
             variable_name
           )
@@ -49,13 +51,18 @@ locals {
       POSTGRES_DB                   = var.postgres_database_name
       POSTGRES_SECRET_ARN           = aws_db_instance.postgres.master_user_secret[0].secret_arn
     }
-    researcher_a = {}
-    researcher_b = {}
+    researcher_a = {
+      QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
+    }
+    researcher_b = {
+      QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
+    }
     quoter_analyzer = {
       QUOTER_HOST_FUNCTION_NAME = local.function_names.quoter_host
     }
     quoter_host = {
-      REPORT_BUILDER_FUNCTION_NAME = local.function_names.report_builder
+      QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
+      REPORT_BUILDER_FUNCTION_NAME  = local.function_names.report_builder
     }
     report_builder = {}
   }

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     service_name: str = "SmartQuoter Researcher Orchestrator"
+    hf_token: str | None = os.getenv("HF_TOKEN")
+    hf_model: str = os.getenv("HF_MODEL", "openai/gpt-oss-20b")
     postgres_host: str | None = os.getenv("POSTGRES_HOST")
     postgres_port: int = int(os.getenv("POSTGRES_PORT", "5432"))
     postgres_database: str | None = os.getenv("POSTGRES_DB")

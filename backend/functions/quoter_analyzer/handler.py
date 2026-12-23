@@ -6,6 +6,8 @@ from backend.functions.quoter_analyzer.service import process
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     analysis = process(event)
+    if event.get("action") in {"validate_research", "process_feedback"}:
+        return analysis
     if "proposal" not in analysis or analysis["proposal"] is None:
         raise RuntimeError("quoter_analyzer result must include a proposal.")
 

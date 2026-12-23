@@ -2,4 +2,5 @@ fastapi
 mangum
 boto3
 langchain-openai
+huggingface_hub>=0.30,<2
 uvicorn
