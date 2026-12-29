@@ -36,8 +36,8 @@ class HuggingFaceService:
 
 
 def process(event: dict[str, Any]) -> dict[str, Any]:
-    if event.get("action") == "validate_research":
-        request = AnalysisRequest(**event)
+    request = AnalysisRequest(**event)
+    if request.action == "validate_research":
         validation = HuggingFaceService().generate(
             "Check whether these research findings are relevant to the equipment "
             "requirements and call out unsupported claims. Return a concise review.\n\n"
@@ -46,21 +46,17 @@ def process(event: dict[str, Any]) -> dict[str, Any]:
         )
         return {"quote_id": request.quote_id, "research_validation": validation}
 
-    if event.get("action") == "process_feedback":
-        feedback = event.get("feedback")
-        if not isinstance(feedback, str) or not feedback.strip():
-            raise ValueError("feedback is required.")
+    if request.action == "process_feedback":
         feedback_analysis = HuggingFaceService().generate(
             "Summarize this human feedback as concrete changes to an equipment quote. "
             "Do not invent requirements.\n\n"
-            f"{feedback}"
+            f"{request.feedback}"
         )
         return {
-            "quote_id": event.get("quote_id"),
+            "quote_id": request.quote_id,
             "feedback_analysis": feedback_analysis,
         }
 
-    request = AnalysisRequest(**event)
     recommendation = HuggingFaceService().generate(
         "Compare the equipment offers against the requirements. Recommend the best "
         "fit, explain trade-offs, and identify missing or unverifiable facts.\n\n"

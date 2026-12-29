@@ -2,8 +2,8 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from backend.functions.quoter_host.handler import handler as invoke_host
 from backend.functions.quoter_host.schemas import HostRequest
-from backend.functions.quoter_host.service import process
 
 router = APIRouter()
 
@@ -15,4 +15,4 @@ def health() -> dict[str, str]:
 
 @router.post("/invoke")
 def host_workflow(request: HostRequest) -> dict[str, Any]:
-    return process(request.model_dump(exclude_none=True))
+    return invoke_host(request.model_dump(exclude_none=True), None)

@@ -2,8 +2,8 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from backend.functions.report_builder.handler import handler as invoke_report_builder
 from backend.functions.report_builder.schemas import ReportRequest
-from backend.functions.report_builder.service import process
 
 router = APIRouter()
 
@@ -15,4 +15,4 @@ def health() -> dict[str, str]:
 
 @router.post("/invoke")
 def build_report(request: ReportRequest) -> dict[str, Any]:
-    return process(request.model_dump())
+    return invoke_report_builder(request.model_dump(), None)

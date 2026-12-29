@@ -37,3 +37,8 @@ output "vector_bucket_name" {
   description = "Private S3 bucket reserved for future embedding/vector data."
   value       = aws_s3_bucket.vector_storage.id
 }
+
+output "report_bucket_name" {
+  description = "Private S3 bucket containing generated quote reports."
+  value       = aws_s3_bucket.report_storage.id
+}

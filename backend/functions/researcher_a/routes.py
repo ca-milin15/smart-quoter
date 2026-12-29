@@ -2,8 +2,8 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from backend.functions.researcher_a.handler import handler as invoke_worker
 from backend.functions.researcher_a.schemas import ResearchRequest
-from backend.functions.researcher_a.service import process
 
 router = APIRouter()
 
@@ -15,4 +15,4 @@ def health() -> dict[str, str]:
 
 @router.post("/invoke")
 def invoke_researcher(request: ResearchRequest) -> dict[str, Any]:
-    return process(request.model_dump())
+    return invoke_worker(request.model_dump(), None)

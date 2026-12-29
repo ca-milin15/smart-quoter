@@ -26,13 +26,13 @@ variable "function_environment" {
             function_name == "researcher_b" ? ["HF_TOKEN", "HF_MODEL", "QUOTER_ANALYZER_FUNCTION_NAME", "ANTHROPIC_API_KEY", "SERPER_API_KEY"] :
             function_name == "quoter_analyzer" ? ["HF_TOKEN", "HF_MODEL", "OPENAI_API_KEY"] :
             function_name == "quoter_host" ? ["HF_TOKEN", "HF_MODEL", "QUOTER_ANALYZER_FUNCTION_NAME"] :
-            function_name == "report_builder" ? ["HF_TOKEN", "HF_MODEL", "REPORT_BUCKET"] :
+            function_name == "report_builder" ? ["HF_TOKEN", "HF_MODEL"] :
             [],
             variable_name
           )
       ])
     ])
-    error_message = "Use only supported application environment variables for their corresponding worker; orchestrator variables are managed by Terraform."
+    error_message = "Use only supported application environment variables for their corresponding worker; Terraform-owned variables are managed by Terraform."
   }
 }
 
@@ -64,7 +64,9 @@ locals {
       QUOTER_ANALYZER_FUNCTION_NAME = local.function_names.quoter_analyzer
       REPORT_BUILDER_FUNCTION_NAME  = local.function_names.report_builder
     }
-    report_builder = {}
+    report_builder = {
+      REPORT_BUCKET = aws_s3_bucket.report_storage.id
+    }
   }
 
   lambda_environment = {

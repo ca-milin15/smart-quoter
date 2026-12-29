@@ -32,7 +32,7 @@ The API project serves quote creation and feedback. Worker projects each expose 
 
 The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. Each researcher also invokes the analyzer to validate its findings. The analyzer invokes the host to request approval; on rejection, the host sends feedback to the analyzer and the orchestrator resumes research with that feedback included. After approval, the host invokes the report builder. All six worker projects have a function-local Hugging Face service using `huggingface_hub` and the default `openai/gpt-oss-20b` model; each Lambda requires `HF_TOKEN`. Each project also owns its local Lambda invocation helper so its deployment package does not depend on another worker's Python modules. Quote state is persisted in PostgreSQL across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
 
-Research and proposal handling currently use model-generated text; they do not perform live vendor searches or verify prices. Report rendering/storage still requires the `file_tool` implementation. Configure the token through Terraform's sensitive `function_environment` map; values remain in Terraform state, so use encrypted restricted remote state.
+Research and proposal handling currently use model-generated text; they do not perform live vendor searches or verify prices. The report builder renders approved quote text to PDF and stores it in the private S3 report bucket. Configure model tokens through Terraform's sensitive `function_environment` map; values remain in Terraform state, so use encrypted restricted remote state.
 
 ## Local API and tests
 

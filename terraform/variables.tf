@@ -194,3 +194,22 @@ variable "vector_bucket_name" {
     error_message = "vector_bucket_name must be empty or a valid 3-63 character lowercase S3 bucket name."
   }
 }
+
+variable "report_bucket_name" {
+  description = "Optional globally unique S3 bucket name for generated quote reports; leave empty to derive a name from account and region."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = (
+      var.report_bucket_name == "" ||
+      (
+        length(var.report_bucket_name) >= 3 &&
+        length(var.report_bucket_name) <= 63 &&
+        can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.report_bucket_name)) &&
+        !strcontains(var.report_bucket_name, "..")
+      )
+    )
+    error_message = "report_bucket_name must be empty or a valid 3-63 character lowercase S3 bucket name."
+  }
+}

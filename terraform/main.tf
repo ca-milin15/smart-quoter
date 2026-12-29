@@ -229,6 +229,20 @@ resource "aws_iam_role_policy" "host_invoke_report_builder" {
   })
 }
 
+resource "aws_iam_role_policy" "report_builder_write_report" {
+  name = "${local.function_names.report_builder}-write-report"
+  role = aws_iam_role.function["report_builder"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:PutObject"]
+      Resource = "${aws_s3_bucket.report_storage.arn}/*"
+    }]
+  })
+}
+
 resource "aws_lambda_function" "worker" {
   for_each = local.functions
 
