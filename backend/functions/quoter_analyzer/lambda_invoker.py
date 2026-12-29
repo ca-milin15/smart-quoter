@@ -1,5 +1,7 @@
 import json
 from typing import Any, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 import boto3
 
@@ -15,11 +17,19 @@ class HostLambdaInvoker:
         self,
         client: LambdaClient | None = None,
         function_name: str | None = None,
+        local_mode: bool | None = None,
     ) -> None:
-        self._client = client if client is not None else boto3.client("lambda")
+        self._local_mode = (
+            settings.local_mode if local_mode is None else local_mode
+        ) and client is None
+        self._client = (
+            None if self._local_mode else client or boto3.client("lambda")
+        )
         self._function_name = function_name or settings.host_function_name
 
     def invoke(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._local_mode:
+            return _invoke_local("http://127.0.0.1:8005", "quoter_host", payload)
         if not self._function_name:
             raise RuntimeError("QUOTER_HOST_FUNCTION_NAME must be configured.")
         response = self._client.invoke(
@@ -43,3 +53,43 @@ class HostLambdaInvoker:
         if not isinstance(result, dict):
             raise RuntimeError("The quoter_host Lambda response must be a JSON object.")
         return result
+
+
+def _invoke_local(
+    base_url: str, function_name: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    request = Request(
+        f"{base_url}/invoke",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=300) as response:
+            raw_payload = response.read()
+    except HTTPError as error:
+        raw_error = error.read()
+        error.close()
+        try:
+            response_body = json.loads(raw_error)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            response_body = {}
+        detail = (
+            response_body.get("detail", response_body.get("errorMessage"))
+            if isinstance(response_body, dict)
+            else None
+        )
+        body = str(detail) if detail else raw_error.decode("utf-8", errors="replace")
+        if error.code == 501:
+            raise NotImplementedError(body) from error
+        raise RuntimeError(
+            f"Local {function_name} failed (HTTP {error.code}): {body}"
+        ) from error
+    except URLError as error:
+        raise RuntimeError(
+            f"Could not reach local {function_name}: {error.reason}"
+        ) from error
+    result = json.loads(raw_payload)
+    if not isinstance(result, dict):
+        raise RuntimeError(f"Local '{function_name}' response must be a JSON object.")
+    return result

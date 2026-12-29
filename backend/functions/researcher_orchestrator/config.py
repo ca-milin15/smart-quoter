@@ -5,6 +5,14 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     service_name: str = "SmartQuoter Researcher Orchestrator"
+    local_mode: bool = os.getenv("SMART_QUOTER_LOCAL_MODE", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    local_state_path: str = os.getenv(
+        "SMART_QUOTER_STATE_PATH", "backend/local-state/quote-state.sqlite3"
+    )
     hf_token: str | None = os.getenv("HF_TOKEN")
     hf_model: str = os.getenv("HF_MODEL", "openai/gpt-oss-20b")
     postgres_host: str | None = os.getenv("POSTGRES_HOST")

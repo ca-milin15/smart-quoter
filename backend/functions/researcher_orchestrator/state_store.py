@@ -1,5 +1,8 @@
 import json
+import sqlite3
+from contextlib import closing
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Protocol
 
 import boto3
@@ -110,6 +113,60 @@ class PostgresQuoteStateStore:
                     VALUES (%s, %s::jsonb, CURRENT_TIMESTAMP)
                     ON CONFLICT (quote_id) DO UPDATE
                     SET state_json = EXCLUDED.state_json,
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (quote_id, json.dumps(state)),
+                )
+
+
+class SQLiteQuoteStateStore:
+    def __init__(self, database_path: str | Path) -> None:
+        self._database_path = Path(database_path)
+
+    @classmethod
+    def from_environment(cls) -> "SQLiteQuoteStateStore":
+        return cls(settings.local_state_path)
+
+    def _connect(self) -> sqlite3.Connection:
+        self._database_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self._database_path, timeout=10)
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quote_state (
+                quote_id TEXT PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        return connection
+
+    def get(self, quote_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as connection:
+            with connection:
+                row = connection.execute(
+                    "SELECT state_json FROM quote_state WHERE quote_id = ?",
+                    (quote_id,),
+                ).fetchone()
+        if row is None:
+            return None
+        state = json.loads(row[0])
+        if not isinstance(state, dict):
+            raise RuntimeError("Stored quote state must be a JSON object.")
+        return state
+
+    def save(self, state: dict[str, Any]) -> None:
+        quote_id = state.get("quote_id")
+        if not isinstance(quote_id, str) or not quote_id:
+            raise ValueError("Quote state must include a quote_id.")
+        with closing(self._connect()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO quote_state (quote_id, state_json, updated_at)
+                    VALUES (?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (quote_id) DO UPDATE
+                    SET state_json = excluded.state_json,
                         updated_at = CURRENT_TIMESTAMP
                     """,
                     (quote_id, json.dumps(state)),

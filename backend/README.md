@@ -30,7 +30,7 @@ The API project serves quote creation and feedback. Worker projects each expose 
 | `quoter_host` | Draft the human review prompt, forward feedback to the analyzer, and invoke the report builder after approval |
 | `report_builder` | Draft approved quote report text with Hugging Face and render/store the report |
 
-The orchestrator invokes both researchers concurrently through boto3, aggregates their results, and invokes the analyzer. Each researcher also invokes the analyzer to validate its findings. The analyzer invokes the host to request approval; on rejection, the host sends feedback to the analyzer and the orchestrator resumes research with that feedback included. After approval, the host invokes the report builder. All six worker projects have a function-local Hugging Face service using `huggingface_hub` and the default `openai/gpt-oss-20b` model; each Lambda requires `HF_TOKEN`. Each project also owns its local Lambda invocation helper so its deployment package does not depend on another worker's Python modules. Quote state is persisted in PostgreSQL across Lambda invocations. Diagram tool nodes remain within the researcher and report-builder projects.
+The orchestrator invokes both researchers concurrently, aggregates their results, and invokes the analyzer. Each researcher also invokes the analyzer to validate its findings. The analyzer invokes the host to request approval; on rejection, the host sends feedback to the analyzer and the orchestrator resumes research with that feedback included. After approval, the host invokes the report builder. All six worker projects have a function-local Hugging Face service using `huggingface_hub` and the default `openai/gpt-oss-20b` model; each service requires a user-provided `HF_TOKEN`. In deployed/default mode, services invoke Lambdas through boto3, persist quote state in PostgreSQL/Secrets Manager, and store reports in S3. Diagram tool nodes remain within the researcher and report-builder projects.
 
 Research and proposal handling currently use model-generated text; they do not perform live vendor searches or verify prices. The report builder renders approved quote text to PDF and stores it in the private S3 report bucket. Configure model tokens through Terraform's sensitive `function_environment` map; values remain in Terraform state, so use encrypted restricted remote state.
 
@@ -57,6 +57,8 @@ The launcher starts the apps on these addresses:
 | Quoter analyzer | `http://127.0.0.1:8004/health` |
 | Quoter host | `http://127.0.0.1:8005/health` |
 | Report builder | `http://127.0.0.1:8006/health` |
+
+`start-local.ps1` opts its child processes into local mode, leaving normal/deployed behavior AWS-backed. In local mode, services call each other over HTTP on the listed loopback ports, quote state is persisted in SQLite, and generated PDFs are saved under `%TEMP%\smart-quoter-local-lambdas\reports` with a `file://` report location. SQLite and reports are retained between runs; `stop-local.ps1` stops processes but does not delete this data. The local workflow still calls Hugging Face, so set `HF_TOKEN` in the shell before launching if model-backed quote generation is required. Missing credentials and model/service failures are returned as errors rather than replaced with fake quote content.
 
 `check-health.ps1` uses `curl.exe` and retries during startup. To check one service directly, for example:
 

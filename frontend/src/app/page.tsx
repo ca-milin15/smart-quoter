@@ -1,8 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import {
+  checkApiHealth,
+  createQuote,
+  submitQuoteFeedback,
+} from "@/lib/api";
+import type { QuoteWorkflowResponse } from "@/lib/api";
 
 type ChatMessage = {
   id: number;
@@ -47,10 +53,8 @@ function SendIcon() {
 
 function QuoteIdField({
   value,
-  onChange,
 }: {
   value: string;
-  onChange: (value: string) => void;
 }) {
   return (
     <label className="field-label">
@@ -58,7 +62,7 @@ function QuoteIdField({
       <input
         autoComplete="off"
         className="quote-input"
-        onChange={(event) => onChange(event.target.value)}
+        readOnly
         placeholder="00000000-0000-0000-0000-000000000000"
         spellCheck={false}
         value={value}
@@ -67,35 +71,124 @@ function QuoteIdField({
   );
 }
 
+function formatWorkflowDetail(value: unknown): string {
+  if (typeof value === "string") return value;
+  return JSON.stringify(value, null, 2) ?? String(value);
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Ocurrió un error inesperado.";
+}
+
 export default function Home() {
   const [quoteId, setQuoteId] = useState("");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [workflow, setWorkflow] = useState<QuoteWorkflowResponse | null>(null);
+  const [feedbackDraft, setFeedbackDraft] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [apiStatus, setApiStatus] = useState<
+    "checking" | "connected" | "unavailable"
+  >("checking");
   const nextMessageId = useRef(0);
 
-  function submitMessage(text: string) {
+  useEffect(() => {
+    let active = true;
+    void checkApiHealth()
+      .then(() => {
+        if (active) setApiStatus("connected");
+      })
+      .catch(() => {
+        if (active) setApiStatus("unavailable");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function submitMessage(text: string) {
     const content = text.trim();
-    if (!content) return;
+    if (!content || isLoading || workflow?.status === "awaiting_approval") {
+      return;
+    }
 
     const userMessageId = ++nextMessageId.current;
-    const previewMessageId = ++nextMessageId.current;
     setMessages((current) => [
       ...current,
       { id: userMessageId, role: "user", content },
-      {
-        id: previewMessageId,
-        role: "assistant",
-        content:
-          "Esta es una vista previa local. Para generar una cotización, conecta la interfaz al flujo de SmartQuoter.",
-      },
     ]);
     setDraft("");
+    setError(null);
+    setIsLoading(true);
+
+    try {
+      const response = await createQuote(content);
+      setQuoteId(response.quote_id);
+      setWorkflow(response);
+      setMessages((current) => [
+        ...current,
+        {
+          id: ++nextMessageId.current,
+          role: "assistant",
+          content:
+            response.approval_message ??
+            `Cotización iniciada. Estado: ${response.status}.`,
+        },
+      ]);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function sendFeedback(approved: boolean) {
+    if (!workflow || isLoading) return;
+
+    const feedback = feedbackDraft.trim();
+    setError(null);
+    setIsLoading(true);
+
+    try {
+      const response = await submitQuoteFeedback(
+        workflow.quote_id,
+        approved,
+        feedback,
+      );
+      setWorkflow(response);
+      setFeedbackDraft("");
+      setMessages((current) => [
+        ...current,
+        {
+          id: ++nextMessageId.current,
+          role: "user",
+          content: approved
+            ? "Aprobar cotización"
+            : `Solicitar cambios: ${feedback}`,
+        },
+        {
+          id: ++nextMessageId.current,
+          role: "assistant",
+          content:
+            response.approval_message ??
+            `Cotización actualizada. Estado: ${response.status}.`,
+        },
+      ]);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setIsLoading(false);
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    submitMessage(draft);
+    void submitMessage(draft);
   }
+
+  const waitingForDecision = workflow?.status === "awaiting_approval";
 
   return (
     <main className="app-shell">
@@ -151,23 +244,32 @@ export default function Home() {
             <h2>Configuración del sistema</h2>
           </div>
 
-          <QuoteIdField onChange={setQuoteId} value={quoteId} />
+          <QuoteIdField value={quoteId} />
 
           <div className="reminder">
             <span aria-hidden="true" className="reminder-icon">i</span>
             <p>
-              ¿Quieres continuar una cotización? Ingresa su ID en este campo
-              antes de empezar.
+              El identificador se asigna al iniciar una cotización y aparece
+              aquí.
             </p>
           </div>
         </section>
 
         <div className="sidebar-spacer" />
         <div className="preview-status">
-          <span aria-hidden="true" className="status-dot" />
-          <span>Vista previa de interfaz</span>
+          <span
+            aria-hidden="true"
+            className={`status-dot status-${apiStatus}`}
+          />
+          <span>
+            {apiStatus === "checking"
+              ? "Conectando con la API..."
+              : apiStatus === "connected"
+                ? "API conectada"
+                : "API no disponible"}
+          </span>
         </div>
-        <div className="footer-badge">SMARTQUOTER · DEMO</div>
+        <div className="footer-badge">SMARTQUOTER</div>
       </aside>
 
       <section aria-label="Chat SmartQuoter" className="chat-panel" id="cotizador">
@@ -186,7 +288,13 @@ export default function Home() {
           </div>
           <button
             className="new-chat-button"
-            onClick={() => setMessages([])}
+            onClick={() => {
+              setMessages([]);
+              setWorkflow(null);
+              setQuoteId("");
+              setFeedbackDraft("");
+              setError(null);
+            }}
             type="button"
           >
             <span aria-hidden="true">+</span>
@@ -195,11 +303,17 @@ export default function Home() {
         </header>
 
         <div className="chat-content">
-          <div className="preview-notice" role="status">
+          <div
+            className={`preview-notice api-notice api-notice-${apiStatus}`}
+            role="status"
+          >
             <span aria-hidden="true" className="notice-icon">i</span>
             <span>
-              Modo demostración: los mensajes se quedan en esta página y no
-              generan cotizaciones.
+              {apiStatus === "checking"
+                ? "Comprobando la conexión con SmartQuoter API..."
+                : apiStatus === "connected"
+                  ? "Conectado con SmartQuoter API. Las solicitudes se envían al backend."
+                  : "No se pudo conectar con la API. Inicia backend\\scripts\\start-local.ps1 y revisa NEXT_PUBLIC_API_BASE_URL."}
             </span>
           </div>
 
@@ -224,8 +338,9 @@ export default function Home() {
                 {exampleRequests.map((request) => (
                   <button
                     className="suggestion"
+                    disabled={isLoading || waitingForDecision}
                     key={request}
-                    onClick={() => submitMessage(request)}
+                    onClick={() => void submitMessage(request)}
                     type="button"
                   >
                     {request}
@@ -252,49 +367,105 @@ export default function Home() {
             </div>
           )}
 
-          <div className="composer-area">
-            <details className="additional-fields">
-              <summary>
-                <span>Campos adicionales</span>
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
-                  <path
-                    d="m5 7.5 5 5 5-5"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </summary>
-              <div className="additional-fields-content">
-                <QuoteIdField onChange={setQuoteId} value={quoteId} />
-                <p>
-                  Si ya tienes un ID, se conservará en la configuración mientras
-                  usas esta vista previa.
-                </p>
+          {workflow && (
+            <section
+              aria-busy={isLoading}
+              aria-label="Estado de la cotización"
+              className="workflow-card"
+            >
+              <div className="workflow-heading">
+                <div>
+                  <p className="workflow-kicker">COTIZACIÓN</p>
+                  <h2>{workflow.status}</h2>
+                </div>
+                <code>{workflow.quote_id}</code>
               </div>
-            </details>
+              {workflow.approval_message && (
+                <p className="workflow-message">{workflow.approval_message}</p>
+              )}
+              {workflow.proposal !== null && (
+                <div className="workflow-section">
+                  <h3>Propuesta</h3>
+                  <pre>{formatWorkflowDetail(workflow.proposal)}</pre>
+                </div>
+              )}
+              {workflow.status === "awaiting_approval" && (
+                <div className="decision-panel">
+                  <label className="field-label" htmlFor="feedback-input">
+                    Comentarios o cambios solicitados
+                    <textarea
+                      id="feedback-input"
+                      onChange={(event) => setFeedbackDraft(event.target.value)}
+                      placeholder="Describe qué quieres ajustar..."
+                      rows={3}
+                      value={feedbackDraft}
+                    />
+                  </label>
+                  <div className="decision-actions">
+                    <button
+                      className="decision-button decision-button-secondary"
+                      disabled={isLoading || !feedbackDraft.trim()}
+                      onClick={() => void sendFeedback(false)}
+                      type="button"
+                    >
+                      {isLoading ? "Enviando..." : "Solicitar cambios"}
+                    </button>
+                    <button
+                      className="decision-button"
+                      disabled={isLoading}
+                      onClick={() => void sendFeedback(true)}
+                      type="button"
+                    >
+                      {isLoading ? "Enviando..." : "Aprobar"}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {workflow.report !== null && (
+                <div className="workflow-section">
+                  <h3>Informe</h3>
+                  <pre>{formatWorkflowDetail(workflow.report)}</pre>
+                </div>
+              )}
+            </section>
+          )}
 
+          {error && (
+            <p className="api-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="composer-area">
             <form className="composer" onSubmit={handleSubmit}>
               <label className="visually-hidden" htmlFor="message-input">
                 Describe el equipo que necesitas
               </label>
               <textarea
+                disabled={isLoading || waitingForDecision}
                 id="message-input"
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="Describe el equipo o las especificaciones que necesitas..."
+                placeholder={
+                  waitingForDecision
+                    ? "Responde a la propuesta antes de iniciar otra cotización..."
+                    : "Describe el equipo o las especificaciones que necesitas..."
+                }
                 rows={2}
                 value={draft}
               />
               <div className="composer-footer">
                 <span className="composer-hint">
-                  <span aria-hidden="true">↵</span> Escribe un mensaje para
-                  empezar
+                  <span aria-hidden="true">↵</span>
+                  {isLoading
+                    ? "Esperando respuesta del backend..."
+                    : "Escribe un mensaje para empezar"}
                 </span>
                 <button
-                  aria-label="Mostrar mensaje en la vista previa"
+                  aria-label="Enviar solicitud de cotización"
                   className="send-button"
-                  disabled={!draft.trim()}
+                  disabled={
+                    !draft.trim() || isLoading || waitingForDecision
+                  }
                   type="submit"
                 >
                   <SendIcon />
@@ -302,8 +473,8 @@ export default function Home() {
               </div>
             </form>
             <p className="disclaimer">
-              SmartQuoter puede cometer errores. Verifica los detalles antes de
-              tomar una decisión.
+              SmartQuoter puede cometer errores. Verifica los detalles antes
+              de aprobar una cotización.
             </p>
           </div>
         </div>
