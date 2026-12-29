@@ -1,5 +1,7 @@
 import json
 from typing import Any, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 import boto3
 
@@ -11,6 +13,12 @@ FUNCTION_NAMES = {
     "researcher_b": settings.researcher_b_function,
     "quoter_analyzer": settings.analyzer_function,
     "quoter_host": settings.host_function,
+}
+LOCAL_URLS = {
+    "researcher_a": "http://127.0.0.1:8002",
+    "researcher_b": "http://127.0.0.1:8003",
+    "quoter_analyzer": "http://127.0.0.1:8004",
+    "quoter_host": "http://127.0.0.1:8005",
 }
 
 
@@ -30,8 +38,14 @@ class LambdaInvoker:
         self,
         client: LambdaClient | None = None,
         function_names: dict[str, str] | None = None,
+        local_mode: bool | None = None,
     ) -> None:
-        self._client = client if client is not None else boto3.client("lambda")
+        self._local_mode = (
+            settings.local_mode if local_mode is None else local_mode
+        ) and client is None
+        self._client = (
+            None if self._local_mode else client or boto3.client("lambda")
+        )
         if function_names is None:
             self._function_names = {
                 name: function_name
@@ -42,6 +56,8 @@ class LambdaInvoker:
             self._function_names = function_names
 
     def invoke(self, function_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._local_mode:
+            return self._invoke_local(function_name, payload)
         target_name = self._function_names.get(function_name)
         if not target_name:
             raise RuntimeError(
@@ -68,6 +84,46 @@ class LambdaInvoker:
         if not isinstance(result, dict):
             raise RuntimeError(
                 f"Lambda '{function_name}' returned JSON that is not an object."
+            )
+        return result
+
+    def _invoke_local(
+        self, function_name: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        base_url = LOCAL_URLS.get(function_name)
+        if not base_url:
+            raise RuntimeError(f"No local service is configured for '{function_name}'.")
+        request = Request(
+            f"{base_url}/invoke",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=300) as response:
+                raw_payload = response.read()
+        except HTTPError as error:
+            raw_payload = error.read()
+            error.close()
+            try:
+                body = json.loads(raw_payload)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                body = {}
+            detail = body.get("detail") if isinstance(body, dict) else None
+            message = str(detail) if detail else f"HTTP {error.code}"
+            if error.code == 501:
+                raise NotImplementedError(f"{function_name}: {message}") from error
+            raise LambdaInvocationError(
+                function_name, "LocalServiceError", message
+            ) from error
+        except URLError as error:
+            raise RuntimeError(
+                f"Could not reach local {function_name} at {base_url}: {error.reason}"
+            ) from error
+        result = json.loads(raw_payload)
+        if not isinstance(result, dict):
+            raise RuntimeError(
+                f"Local '{function_name}' response must be a JSON object."
             )
         return result
 

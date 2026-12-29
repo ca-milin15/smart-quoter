@@ -28,6 +28,22 @@ $apps = Get-Content -LiteralPath $appsFile -Raw | ConvertFrom-Json
 if (-not (Test-Path -LiteralPath $logsDirectory)) {
     New-Item -Path $logsDirectory -ItemType Directory -Force | Out-Null
 }
+$reportsDirectory = Join-Path $stateDirectory "reports"
+$localEnvironment = @(
+    "SMART_QUOTER_LOCAL_MODE",
+    "SMART_QUOTER_STATE_PATH",
+    "SMART_QUOTER_REPORT_DIR"
+)
+$previousEnvironment = @{}
+foreach ($name in $localEnvironment) {
+    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable(
+        $name,
+        "Process"
+    )
+}
+$env:SMART_QUOTER_LOCAL_MODE = "1"
+$env:SMART_QUOTER_STATE_PATH = Join-Path $stateDirectory "quote-state.sqlite3"
+$env:SMART_QUOTER_REPORT_DIR = $reportsDirectory
 
 $trackedServices = @()
 
@@ -106,4 +122,13 @@ catch {
         }
     }
     throw $startupError
+}
+finally {
+    foreach ($name in $localEnvironment) {
+        [Environment]::SetEnvironmentVariable(
+            $name,
+            $previousEnvironment[$name],
+            "Process"
+        )
+    }
 }

@@ -1,5 +1,6 @@
 import html
 import io
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -16,7 +17,8 @@ def build_report_file(proposal: Any, quote_id: str) -> str:
     report_text = proposal.get("report_text")
     if not isinstance(report_text, str) or not report_text.strip():
         raise ValueError("report_text is required to build the report.")
-    if not settings.report_bucket:
+    local_mode = getattr(settings, "local_mode", False)
+    if not local_mode and not settings.report_bucket:
         raise RuntimeError("REPORT_BUCKET must be configured.")
 
     from xhtml2pdf import pisa
@@ -35,6 +37,12 @@ def build_report_file(proposal: Any, quote_id: str) -> str:
         raise RuntimeError("Could not render the quote report as a PDF.")
 
     object_key = f"quotes/{quote(quote_id, safe='')}.pdf"
+    if local_mode:
+        report_path = Path(settings.local_report_directory) / object_key
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_bytes(pdf.getvalue())
+        return report_path.resolve().as_uri()
+
     boto3.client("s3").put_object(
         Bucket=settings.report_bucket,
         Key=object_key,
